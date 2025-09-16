@@ -1,0 +1,451 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>MedDrone — Futuristic Emergency Delivery</title>
+
+<!-- Leaflet -->
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+
+<!-- Three.js + OrbitControls -->
+<script src="https://unpkg.com/three@0.152.2/build/three.min.js"></script>
+<script src="https://unpkg.com/three@0.152.2/examples/js/controls/OrbitControls.js"></script>
+
+<!-- GSAP for smooth animations -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.2/gsap.min.js"></script>
+
+<style>
+  :root{
+    --bg:#05060a; --card:rgba(255,255,255,0.03); --glass: rgba(255,255,255,0.04);
+    --neon1:#7b61ff; --neon2:#00e6c3; --muted:#9aa6c3;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Arial;background:
+    radial-gradient(800px 300px at 10% 10%, rgba(123,97,255,0.06), transparent),
+    radial-gradient(600px 240px at 90% 90%, rgba(0,230,195,0.03), transparent),
+    var(--bg); color:#e7eefc}
+  header{display:flex;align-items:center;gap:14px;padding:16px 22px;background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);border-bottom:1px solid rgba(255,255,255,0.03)}
+  .logo{width:52px;height:52px;border-radius:12px;background:linear-gradient(135deg,var(--neon1),var(--neon2));display:flex;align-items:center;justify-content:center;color:#041124;font-weight:800;box-shadow:0 6px 30px rgba(123,97,255,0.12)}
+  header h1{font-size:18px;margin:0}
+  .app{display:grid;grid-template-columns:360px 1fr 380px;gap:18px;padding:18px;height:calc(100vh - 80px)}
+  .panel{background:var(--card);border-radius:14px;padding:14px;border:1px solid rgba(255,255,255,0.03);box-shadow:0 8px 40px rgba(2,6,23,0.7);display:flex;flex-direction:column}
+  .left .telemetry-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:12px}
+  .stat{background:var(--glass);padding:12px;border-radius:10px;border:1px solid rgba(255,255,255,0.02)}
+  .stat .value{font-weight:800;font-size:18px}
+  .muted{color:var(--muted);font-size:13px}
+  .center { gap:12px; display:flex; flex-direction:column }
+  #three-container{height:46vh;border-radius:12px;overflow:hidden;border:1px solid rgba(255,255,255,0.03); background:linear-gradient(180deg,#06101a, #02040a)}
+  #map{height:38vh;border-radius:12px;border:1px solid rgba(255,255,255,0.03);overflow:hidden}
+  .right .controls{display:flex;flex-direction:column;gap:10px}
+  .btn{padding:10px 12px;border-radius:10px;border:none;background:linear-gradient(90deg,var(--neon1),var(--neon2));color:#041124;font-weight:700;cursor:pointer}
+  .ghost{background:transparent;border:1px solid rgba(255,255,255,0.04);color:var(--muted);padding:8px;border-radius:10px}
+  pre{background:rgba(255,255,255,0.02);padding:10px;border-radius:8px;color:var(--muted);overflow:auto}
+  .chat{display:flex;flex-direction:column;gap:8px}
+  .chat-log{height:220px;overflow:auto;background:rgba(255,255,255,0.02);padding:8px;border-radius:8px}
+  .chat-input{display:flex;gap:8px}
+  input[type="text"]{flex:1;padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:inherit}
+  .ai-bubble{background:linear-gradient(135deg,#0b1220, rgba(123,97,255,0.06));padding:8px;border-radius:8px;margin-bottom:6px}
+  .user-bubble{background:linear-gradient(135deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));padding:8px;border-radius:8px;margin-bottom:6px;text-align:right}
+  /* small neon markers for map legend */
+  .legend{display:flex;gap:10px;align-items:center;margin-top:8px}
+  .dot{width:12px;height:12px;border-radius:50%}
+  .dot.base{background:linear-gradient(135deg,var(--neon1), #ff6b6b)}
+  .dot.dest{background:linear-gradient(135deg,var(--neon2), #00a3a3)}
+  /* responsive */
+  @media (max-width:1100px){.app{grid-template-columns:1fr;grid-auto-rows:auto;padding:12px}}
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">MD</div>
+    <div>
+      <h1>MedDrone — Emergency Medical Supply</h1>
+      <div class="muted">Realtime telemetry · AI assistant · 3D visualizer</div>
+    </div>
+  </header>
+
+  <div class="app">
+    <!-- LEFT: telemetry & mission -->
+    <div class="panel left">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div>
+          <div class="muted">Mission</div>
+          <div style="font-weight:800">Emergency Supply Drop</div>
+        </div>
+        <div class="muted" id="missionTime">—</div>
+      </div>
+
+      <div class="telemetry-grid">
+        <div class="stat"><div class="muted">Latitude</div><div id="lat" class="value">—</div></div>
+        <div class="stat"><div class="muted">Longitude</div><div id="lng" class="value">—</div></div>
+        <div class="stat"><div class="muted">Altitude (m)</div><div id="alt" class="value">—</div></div>
+        <div class="stat"><div class="muted">Speed (m/s)</div><div id="spd" class="value">—</div></div>
+      </div>
+
+      <div style="margin-top:12px" class="stat">
+        <div class="muted">Battery</div>
+        <div style="display:flex;align-items:center;justify-content:space-between">
+          <div id="battery" style="font-weight:800">100%</div>
+          <div style="width:60%;background:rgba(255,255,255,0.02);height:8px;border-radius:99px;overflow:hidden">
+            <div id="batteryBar" style="height:100%;width:100%;background:linear-gradient(90deg,var(--neon1),var(--neon2))"></div>
+          </div>
+        </div>
+      </div>
+
+      <div style="margin-top:12px" class="muted">ETA</div>
+      <div style="display:flex;align-items:center;gap:8px;margin-top:6px">
+        <div style="font-weight:800" id="etaText">—</div>
+        <div class="muted" id="etaRemaining">—</div>
+      </div>
+
+      <div style="margin-top:14px" class="muted">System status</div>
+      <div style="margin-top:6px;display:flex;align-items:center;gap:8px">
+        <div style="width:10px;height:10px;border-radius:50%;background:var(--neon2);box-shadow:0 6px 30px rgba(0,230,195,0.12)"></div>
+        <div id="status" style="font-weight:800">Initializing...</div>
+      </div>
+
+      <div style="margin-top:12px" class="muted">Quick actions</div>
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button class="btn" id="emergencyBtn">Emergency Return</button>
+        <button class="ghost" id="simBtn">Toggle Simulation</button>
+      </div>
+
+      <div style="margin-top:12px" class="muted">Notes</div>
+      <div class="muted" style="margin-top:6px">This demo simulates telemetry. To plug in real data, replace the simulator with your WebSocket/MQTT feed and feed the JSON fields used below.</div>
+    </div>
+
+    <!-- CENTER: 3D + Map -->
+    <div class="panel center">
+      <div id="three-container"></div>
+      <div id="map"></div>
+    </div>
+
+    <!-- RIGHT: camera + AI chat -->
+    <div class="panel right">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <div>
+          <div class="muted">Live Camera</div>
+          <div style="font-weight:800">FPV Stream</div>
+        </div>
+        <div class="muted">v1.2</div>
+      </div>
+
+      <video id="camera" playsinline autoplay muted style="width:100%;height:220px;margin-top:10px;border-radius:8px;background:#000;object-fit:cover">
+        <source src="https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4" type="video/mp4">
+      </video>
+
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button class="btn" id="useCam">Use Local Camera</button>
+        <button class="ghost" id="swapCam">Swap Stream</button>
+      </div>
+
+      <div style="margin-top:12px" class="muted">AI Assistant</div>
+      <div class="chat" style="margin-top:8px">
+        <div class="chat-log" id="chatLog"></div>
+        <div class="chat-input">
+          <input id="chatInput" placeholder="Ask about ETA, status, or safety..." />
+          <button class="btn" id="sendChat">Send</button>
+        </div>
+      </div>
+
+      <div style="margin-top:12px" class="muted">Route legend</div>
+      <div class="legend">
+        <div class="dot base"></div><div class="muted">Base</div>
+        <div class="dot dest" style="margin-left:8px"></div><div class="muted">Destination</div>
+      </div>
+    </div>
+  </div>
+
+<script>
+/* ----------------------------------------------------------------------
+  Futuristic MedDrone single-file demo
+  - Three.js 3D drone from primitives (props spin)
+  - Leaflet map with base/dest route + moving marker
+  - Simulated telemetry driving both 3D and map
+  - Emergency Return with smooth animation
+  - Small rule-based AI assistant (with comments how to plug OpenAI)
+---------------------------------------------------------------------- */
+
+/* ---------------- Config ---------------- */
+const BASE = [19.0760,72.8777];            // example base (Mumbai)
+const DEST = [19.0910,72.8850];           // example destination
+let SIMULATING = true;
+let RETURNING = false;
+
+/* ---------------- DOM refs ---------------- */
+const latEl = document.getElementById('lat');
+const lngEl = document.getElementById('lng');
+const altEl = document.getElementById('alt');
+const spdEl = document.getElementById('spd');
+const batteryEl = document.getElementById('battery');
+const batteryBar = document.getElementById('batteryBar');
+const statusEl = document.getElementById('status');
+const etaTextEl = document.getElementById('etaText');
+const etaRemainingEl = document.getElementById('etaRemaining');
+const missionTimeEl = document.getElementById('missionTime');
+const chatLog = document.getElementById('chatLog');
+const chatInput = document.getElementById('chatInput');
+
+/* ---------------- Map (Leaflet) ---------------- */
+const map = L.map('map', {zoomControl:false, attributionControl:false}).setView([(BASE[0]+DEST[0])/2,(BASE[1]+DEST[1])/2], 13);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19}).addTo(map);
+const baseMarker = L.marker(BASE).addTo(map).bindPopup('Base (Home)');
+const destMarker = L.marker(DEST).addTo(map).bindPopup('Delivery Target');
+let droneMarker = L.marker(BASE,{icon: L.divIcon({className:'drone-icon', html:'<svg width="24" height="24" viewBox="0 0 24 24"><path fill="#00e6c3" d="M12 2l1.8 3.6L18 7l-4 3 1 5L12 14l-3 1 1-5-4-3 4.2-1.4L12 2z"/></svg>'})}).addTo(map).bindPopup('Drone');
+const routeLine = L.polyline([BASE, DEST], {color:'#7b61ff', weight:4, dashArray:'8 6'}).addTo(map);
+const returnLine = L.polyline([], {color:'#ff4d4d', weight:4, dashArray:'6 6'}).addTo(map);
+
+/* ---------------- Three.js scene ---------------- */
+const threeContainer = document.getElementById('three-container');
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x04101a);
+
+const camera = new THREE.PerspectiveCamera(45, threeContainer.clientWidth / threeContainer.clientHeight, 0.1, 1000);
+camera.position.set(0, 4, 10);
+
+const renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setSize(threeContainer.clientWidth, threeContainer.clientHeight);
+threeContainer.appendChild(renderer.domElement);
+
+const controls = new THREE.OrbitControls(camera, renderer.domElement);
+controls.enableDamping = true; controls.minDistance=3; controls.maxDistance=30;
+
+/* lights */
+scene.add(new THREE.AmbientLight(0xffffff, 0.45));
+const dir = new THREE.DirectionalLight(0xffffff, 0.7); dir.position.set(5,10,7); scene.add(dir);
+
+/* create a stylized drone (body, arms, props, cargo) */
+function createDrone(){
+  const group = new THREE.Group();
+
+  // body
+  const bodyMat = new THREE.MeshStandardMaterial({color:0x0b3550, metalness:0.3, roughness:0.4});
+  const body = new THREE.Mesh(new THREE.BoxGeometry(3.0,0.5,1.4), bodyMat);
+  body.position.y = 0;
+  group.add(body);
+
+  // cargo (white box with red cross)
+  const cargo = new THREE.Mesh(new THREE.BoxGeometry(1.2,0.9,1.0), new THREE.MeshStandardMaterial({color:0xffffff, metalness:0.05}));
+  cargo.position.set(0,-0.6,0);
+  group.add(cargo);
+  // red cross plane
+  const canvas = document.createElement('canvas'); canvas.width=128; canvas.height=128;
+  const ctx = canvas.getContext('2d'); ctx.fillStyle='#ffffff'; ctx.fillRect(0,0,128,128);
+  ctx.fillStyle='#d93025'; ctx.fillRect(54,20,20,88); ctx.fillRect(20,54,88,20);
+  const tex = new THREE.CanvasTexture(canvas);
+  const cross = new THREE.Mesh(new THREE.PlaneGeometry(0.6,0.6), new THREE.MeshBasicMaterial({map:tex}));
+  cross.position.set(0,-0.05,0.55); group.add(cross);
+
+  // arms and props
+  const armMat = new THREE.MeshStandardMaterial({color:0x1b2430, metalness:0.7, roughness:0.2});
+  const propMat = new THREE.MeshStandardMaterial({color:0x0b0b0b, metalness:0.9, roughness:0.1});
+  const armPositions = [[1.6,0.15,0.9],[-1.6,0.15,0.9],[1.6,0.15,-0.9],[-1.6,0.15,-0.9]];
+  armPositions.forEach((p,i)=>{
+    const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.05,1.6,8), armMat);
+    arm.rotation.z = Math.PI/2;
+    arm.position.set(p[0]/2, p[1], p[2]/2);
+    group.add(arm);
+    const prop = new THREE.Mesh(new THREE.BoxGeometry(1.2,0.04,0.12), propMat);
+    prop.position.set(p[0], p[1]+0.08, p[2]);
+    prop.userData.spin = (i%2===0)?1:-1;
+    group.add(prop);
+  });
+
+  // beacon
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.08,12,12), new THREE.MeshStandardMaterial({emissive:0x00e6c3, emissiveIntensity:1, color:0x00312a}));
+  beacon.position.set(1.6,0.28,0.8); group.add(beacon);
+
+  return group;
+}
+
+const drone = createDrone();
+scene.add(drone);
+
+// ground plane (subtle)
+const grid = new THREE.GridHelper(60,60,"#07121a","#07121a"); grid.position.y = -2; scene.add(grid);
+
+/* render loop */
+const clock = new THREE.Clock();
+function renderLoop(){
+  requestAnimationFrame(renderLoop);
+  const t = clock.getElapsedTime();
+  // gentle bobbing and tilt
+  drone.position.y = Math.sin(t*1.2)*0.12;
+  drone.rotation.z = Math.sin(t*0.6)*0.03;
+  // spin props
+  drone.traverse(m=>{
+    if(m.userData.spin) m.rotation.y += 0.8*m.userData.spin;
+  });
+  controls.update();
+  renderer.render(scene, camera);
+}
+renderLoop();
+
+/* responsive */
+window.addEventListener('resize', ()=>{ camera.aspect = threeContainer.clientWidth / threeContainer.clientHeight; camera.updateProjectionMatrix(); renderer.setSize(threeContainer.clientWidth, threeContainer.clientHeight); });
+
+/* ---------------- Telemetry state & sim ---------------- */
+let telemetry = {
+  lat: BASE[0],
+  lng: BASE[1],
+  altitude: 120,
+  speed: 12,
+  battery: 100,
+  heading: 0,
+  etaPercent: 0,
+  etaSec: 300,
+  missionStart: Date.now(),
+  status: 'En route'
+};
+
+function updateTelemetryUI(){
+  latEl.innerText = telemetry.lat.toFixed(5);
+  lngEl.innerText = telemetry.lng.toFixed(5);
+  altEl.innerText = telemetry.altitude.toFixed(1);
+  spdEl.innerText = telemetry.speed.toFixed(1);
+  batteryEl.innerText = telemetry.battery + '%';
+  batteryBar.style.width = telemetry.battery + '%';
+  statusEl.innerText = telemetry.status;
+  const mm = Math.floor(telemetry.etaSec/60), ss = telemetry.etaSec%60;
+  etaTextEl.innerText = `${mm}m ${ss}s`;
+  etaRemainingEl.innerText = `${telemetry.etaPercent}%`;
+  missionTimeEl.innerText = new Date(telemetry.missionStart).toLocaleTimeString();
+}
+
+/* helper: linear interpolation between coords */
+function lerp(a,b,t){ return a + (b - a) * t; }
+
+/* simulate motion along route (array of points) */
+const routePoints = [BASE, DEST];
+let simT = 0; // 0->1 along route
+function simStep(dt){
+  if(!SIMULATING) return;
+  // speed affects increment (simple)
+  const routeDist = 0.01; // normalized speed constant
+  if(RETURNING){
+    simT -= dt * 0.02 * (telemetry.speed/12);
+    if(simT < 0) simT = 0;
+  } else {
+    simT += dt * 0.02 * (telemetry.speed/12);
+    if(simT > 1) simT = 1;
+  }
+  telemetry.lat = lerp(BASE[0], DEST[0], simT);
+  telemetry.lng = lerp(BASE[1], DEST[1], simT);
+  telemetry.altitude = 80 + Math.abs(Math.sin(simT*Math.PI*2))*60 + (RETURNING?10:0);
+  telemetry.heading = (telemetry.heading + 6) % 360;
+  telemetry.etaPercent = Math.round(simT*100);
+  telemetry.etaSec = Math.max(0, Math.round((1 - simT) * 300));
+  telemetry.battery = Math.max(5, telemetry.battery - (dt*0.6));
+  telemetry.status = RETURNING ? 'Returning to Base' : (simT >= 1 ? 'Arrived' : 'En route');
+  updateTelemetryUI();
+  // update map marker & 3D drone
+  droneMarker.setLatLng([telemetry.lat, telemetry.lng]);
+  map.panTo([telemetry.lat, telemetry.lng], {animate:true, duration:0.6});
+  // 3D position translate small x/z based on lat/lng delta (for demo only)
+  const dx = (telemetry.lng - (BASE[1]+DEST[1])/2) * 60;
+  const dz = (telemetry.lat - (BASE[0]+DEST[0])/2) * -60;
+  gsap.to(drone.position, {duration:0.8, x:dx, z:dz, y: Math.max(0.2, telemetry.altitude/30)});
+  gsap.to(drone.rotation, {duration:0.6, y: -telemetry.heading * Math.PI/180});
+  // update polylines: returnLine from current position to base when returning
+  if(RETURNING){
+    returnLine.setLatLngs([[telemetry.lat, telemetry.lng], BASE]);
+    returnLine.addTo(map);
+    routeLine.setStyle({opacity:0.25});
+  } else {
+    map.removeLayer(returnLine); routeLine.setStyle({opacity:1});
+  }
+  // auto-trigger AI emergency if battery low or altitude abnormal
+  if(telemetry.battery <= 15 && !RETURNING){
+    appendAIMessage('AI', '⚠️ Battery critically low — initiating emergency return.');
+    startEmergencyReturn();
+  }
+  if(telemetry.altitude < 8 && !RETURNING){
+    appendAIMessage('AI', '⚠️ Sudden altitude drop detected — switching to safe return.');
+    startEmergencyReturn();
+  }
+}
+
+/* simulation loop */
+let last = performance.now();
+function mainLoop(now){
+  const dt = (now - last)/1000; last = now;
+  simStep(dt);
+  requestAnimationFrame(mainLoop);
+}
+requestAnimationFrame(mainLoop);
+
+/* ---------------- Emergency / Controls ---------------- */
+const emergencyBtn = document.getElementById('emergencyBtn');
+const simBtn = document.getElementById('simBtn');
+emergencyBtn.addEventListener('click', ()=>{ appendAIMessage('User','Emergency Return activated'); startEmergencyReturn(); });
+simBtn.addEventListener('click', ()=>{ SIMULATING = !SIMULATING; simBtn.innerText = SIMULATING ? 'Stop Simulation' : 'Start Simulation'; });
+
+function startEmergencyReturn(){
+  RETURNING = true;
+  telemetry.status = 'Returning to Base';
+  updateTelemetryUI();
+  // visually interpolate simT back to 0 over time
+  gsap.to({}, {duration: 6, onUpdate: ()=>{/* handled in simStep for realism */}});
+  // set red return line
+  returnLine.setLatLngs([[telemetry.lat, telemetry.lng], BASE]).addTo(map);
+}
+
+/* ---------------- AI Chat (rule-based, optional OpenAI integration) ---------------- */
+function appendGPT(name, text){
+  const el = document.createElement('div'); el.className='ai-bubble'; el.innerHTML = `<strong>${name}</strong><div style="margin-top:6px">${text}</div>`;
+  chatLog.appendChild(el); chatLog.scrollTop = chatLog.scrollHeight;
+}
+function appendUser(text){
+  const el = document.createElement('div'); el.className='user-bubble'; el.innerHTML = `<div>${text}</div>`; chatLog.appendChild(el); chatLog.scrollTop = chatLog.scrollHeight;
+}
+function appendAIMessage(name, text){ appendGPT(name, text); }
+
+document.getElementById('sendChat').addEventListener('click', ()=>{ handleUserQuestion(chatInput.value); chatInput.value=''; });
+chatInput.addEventListener('keyup', (e)=>{ if(e.key === 'Enter'){ handleUserQuestion(chatInput.value); chatInput.value=''; }});
+
+function handleUserQuestion(q){
+  if(!q || !q.trim()) return;
+  appendUser(q);
+  // lightweight rule-based answers (fast, no API)
+  const ql = q.toLowerCase();
+  if(ql.includes('eta') || ql.includes('arrival') || ql.includes('how long')){
+    appendAIMessage('AI', `Estimated arrival: ${Math.floor(telemetry.etaSec/60)}m ${telemetry.etaSec%60}s. Battery: ${Math.round(telemetry.battery)}%.`);
+  } else if(ql.includes('battery')){
+    appendAIMessage('AI', `Battery is at ${Math.round(telemetry.battery)}%. Recommended safe threshold: 20%.`);
+  } else if(ql.includes('return') || ql.includes('emergency')){
+    appendAIMessage('AI', `Emergency return is ${RETURNING ? 'already active' : 'not active'}. You can trigger it using the Emergency Return button.`)
+  } else {
+    appendAIMessage('AI', `I can check ETA, battery and initiate emergency return. Try: "What is the ETA?" or "Is battery safe?"`);
+  }
+}
+
+/* 
+  If you want to use a real LLM (OpenAI) instead of rule-based replies:
+  - Do NOT put API keys into client-side code. Create a small server endpoint (Node/Express).
+  - Server receives user message, calls OpenAI with secure key, returns answer to the browser.
+  - Example server flow:
+    POST /chat -> server calls OpenAI (model gpt-4o-mini etc) -> returns response
+  - Then change handleUserQuestion to send to your /chat endpoint via fetch().
+*/
+
+/* ---------------- Camera access ---------------- */
+document.getElementById('useCam').addEventListener('click', async ()=>{
+  try{
+    const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment'}, audio:false});
+    const cam = document.getElementById('camera');
+    cam.srcObject = stream;
+    cam.play();
+    appendAIMessage('System','Local camera activated. Note: allow camera permission in your browser.');
+  }catch(e){ appendAIMessage('System','Could not access camera: ' + e.message); }
+});
+
+/* ---------------- Utility: initial UI update ---------------- */
+updateTelemetryUI();
+appendAIMessage('AI','Hello — I monitor the drone. Ask "What is the ETA?" or press Emergency Return to send drone home.');
+
+/* End of file */
+</script>
+</body>
+</html>
